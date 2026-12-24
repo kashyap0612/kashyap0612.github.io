@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
-    initParticles();
+    initLeaves();
     initTypeWriter();
     initRevealOnScroll();
     initScrollSpy();
@@ -7,129 +7,102 @@ document.addEventListener('DOMContentLoaded', () => {
     initContactInteractions();
 });
 
-/* --- Lightweight Interactive Background Particles --- */
-function initParticles() {
-    const canvas = document.getElementById('particles-js');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    
-    let width = (canvas.width = window.innerWidth);
-    let height = (canvas.height = window.innerHeight);
-    
-    let particles = [];
-    const particleCount = Math.min(60, Math.floor((width * height) / 25000)); // Dynamic density
-    
-    const mouse = {
-        x: null,
-        y: null,
-        radius: 120
+/* --- Falling Maple Leaves --- */
+function mapleLeafPath() {
+    const lobes = [[-130, 0.45], [-86, 0.78], [-42, 0.95], [0, 1.1], [42, 0.95], [86, 0.78], [130, 0.45]];
+    const at = (deg, r) => {
+        const a = (deg - 90) * Math.PI / 180;
+        return [Math.cos(a) * r, Math.sin(a) * r];
     };
-    
-    window.addEventListener('mousemove', (e) => {
-        mouse.x = e.clientX;
-        mouse.y = e.clientY;
+    const path = new Path2D();
+    path.moveTo(...at(180, 0.12));
+    lobes.forEach(([deg, len], i) => {
+        path.quadraticCurveTo(...at(deg - 15, len * 0.6), ...at(deg, len));
+        const next = lobes[i + 1];
+        const valley = next ? at((deg + next[0]) / 2, 0.27) : at(180, 0.12);
+        path.quadraticCurveTo(...at(deg + 15, len * 0.6), ...valley);
     });
-    
-    window.addEventListener('mouseleave', () => {
-        mouse.x = null;
-        mouse.y = null;
-    });
-    
-    window.addEventListener('resize', () => {
-        width = canvas.width = window.innerWidth;
-        height = canvas.height = window.innerHeight;
-    });
-    
-    class Particle {
-        constructor() {
-            this.x = Math.random() * width;
-            this.y = Math.random() * height;
-            this.vx = (Math.random() - 0.5) * 0.4;
-            this.vy = (Math.random() - 0.5) * 0.4;
-            this.radius = Math.random() * 2 + 1;
-            this.color = Math.random() > 0.5 ? '#00f2fe' : '#8b5cf6';
-        }
-        
-        draw() {
-            ctx.beginPath();
-            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-            ctx.fillStyle = this.color;
-            ctx.shadowBlur = 4;
-            ctx.shadowColor = this.color;
-            ctx.fill();
-            ctx.shadowBlur = 0; // reset shadow
-        }
-        
-        update() {
-            // Collision with boundaries
-            if (this.x < 0 || this.x > width) this.vx *= -1;
-            if (this.y < 0 || this.y > height) this.vy *= -1;
-            
-            this.x += this.vx;
-            this.y += this.vy;
-            
-            // Mouse push effect
-            if (mouse.x !== null && mouse.y !== null) {
-                let dx = this.x - mouse.x;
-                let dy = this.y - mouse.y;
-                let dist = Math.sqrt(dx * dx + dy * dy);
-                if (dist < mouse.radius) {
-                    let force = (mouse.radius - dist) / mouse.radius;
-                    let angle = Math.atan2(dy, dx);
-                    this.x += Math.cos(angle) * force * 2;
-                    this.y += Math.sin(angle) * force * 2;
-                }
-            }
-        }
+    path.closePath();
+    return path;
+}
+
+function initLeaves() {
+    const canvas = document.getElementById('leaves');
+    if (!canvas || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const ctx = canvas.getContext('2d');
+    const leafPath = mapleLeafPath();
+    const colors = ['#d6402b', '#b52f2a', '#d9662c', '#b9792f'];
+    let width, height, ratio;
+
+    function resize() {
+        ratio = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width * ratio;
+        canvas.height = height * ratio;
     }
-    
-    // Initialize array
-    for (let i = 0; i < particleCount; i++) {
-        particles.push(new Particle());
+
+    function makeLeaf(anywhere) {
+        const size = 7 + Math.random() * 12;
+        return {
+            x: Math.random() * width,
+            y: anywhere ? Math.random() * height : -30,
+            size,
+            fall: 0.25 + size * 0.03,
+            drift: 0.1 + Math.random() * 0.3,
+            phase: Math.random() * Math.PI * 2,
+            angle: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 0.015,
+            color: colors[Math.floor(Math.random() * colors.length)]
+        };
     }
-    
-    function animate() {
+
+    resize();
+    window.addEventListener('resize', resize);
+    const leaves = Array.from({ length: width < 768 ? 12 : 26 }, () => makeLeaf(true));
+
+    let last = performance.now();
+    function animate(now) {
+        const step = Math.min((now - last) / 16.7, 3);
+        last = now;
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, width, height);
-        
-        // Connect lines
-        for (let i = 0; i < particles.length; i++) {
-            for (let j = i + 1; j < particles.length; j++) {
-                let dx = particles[i].x - particles[j].x;
-                let dy = particles[i].y - particles[j].y;
-                let dist = Math.sqrt(dx * dx + dy * dy);
-                
-                if (dist < 110) {
-                    ctx.beginPath();
-                    ctx.moveTo(particles[i].x, particles[i].y);
-                    ctx.lineTo(particles[j].x, particles[j].y);
-                    // Fade lines out as they get further apart
-                    let alpha = (110 - dist) / 110 * 0.12;
-                    ctx.strokeStyle = `rgba(79, 172, 254, ${alpha})`;
-                    ctx.lineWidth = 0.8;
-                    ctx.stroke();
-                }
-            }
-            
-            particles[i].update();
-            particles[i].draw();
-        }
-        
+        leaves.forEach((leaf, i) => {
+            leaf.phase += 0.012 * step;
+            leaf.y += leaf.fall * step;
+            leaf.x += (leaf.drift + Math.sin(leaf.phase) * 0.6) * step;
+            leaf.angle += leaf.spin * step;
+            if (leaf.y > height + 30 || leaf.x > width + 30) leaves[i] = makeLeaf(false);
+
+            ctx.save();
+            ctx.translate(leaf.x, leaf.y);
+            ctx.rotate(leaf.angle);
+            ctx.scale(leaf.size * (0.55 + 0.45 * Math.abs(Math.cos(leaf.phase))), leaf.size);
+            ctx.globalAlpha = 0.35 + leaf.size / 45;
+            ctx.fillStyle = ctx.strokeStyle = leaf.color;
+            ctx.fill(leafPath);
+            ctx.lineWidth = 0.07;
+            ctx.beginPath();
+            ctx.moveTo(0, 0.1);
+            ctx.quadraticCurveTo(0.05, 0.5, 0.15, 0.85);
+            ctx.stroke();
+            ctx.restore();
+        });
         requestAnimationFrame(animate);
     }
-    
-    animate();
+    requestAnimationFrame(animate);
 }
 
 /* --- Typing Effect in Hero Section --- */
 function initTypeWriter() {
     const textElement = document.querySelector('.typewriter-text');
-    if (!textElement) return;
+    if (!textElement || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     
     const words = [
         "M.Tech Computer Science student",
-        "Systems & Performance Engineer",
-        "Machine Learning Developer",
-        "Low-level Architecture Enthusiast"
+        "C and C++ systems programmer",
+        "Edge machine learning developer",
+        "Computer architecture enthusiast"
     ];
     
     let wordIdx = 0;
@@ -172,7 +145,7 @@ function initRevealOnScroll() {
     
     const observerOptions = {
         root: null,
-        threshold: 0.15,
+        threshold: 0.05,
         rootMargin: "0px 0px -50px 0px"
     };
     
@@ -235,23 +208,7 @@ function initMobileMenu() {
         const isOpened = toggle.getAttribute('aria-expanded') === 'true';
         toggle.setAttribute('aria-expanded', !isOpened);
         
-        // Simple class toggle for responsive CSS display
-        if (!isOpened) {
-            navLinks.style.display = 'flex';
-            navLinks.style.flexDirection = 'column';
-            navLinks.style.position = 'absolute';
-            navLinks.style.top = '70px';
-            navLinks.style.left = '0';
-            navLinks.style.width = '100%';
-            navLinks.style.background = 'rgba(6, 9, 19, 0.95)';
-            navLinks.style.backdropFilter = 'blur(12px)';
-            navLinks.style.padding = '24px';
-            navLinks.style.borderBottom = '1px solid var(--border-color)';
-            navLinks.style.gap = '20px';
-            navLinks.style.alignItems = 'center';
-        } else {
-            navLinks.style.display = '';
-        }
+        navLinks.classList.toggle('open', !isOpened);
     });
     
     // Close menu when a link is clicked
@@ -259,7 +216,7 @@ function initMobileMenu() {
         link.addEventListener('click', () => {
             if (window.innerWidth <= 768) {
                 toggle.setAttribute('aria-expanded', 'false');
-                navLinks.style.display = '';
+                navLinks.classList.remove('open');
             }
         });
     });
@@ -267,7 +224,7 @@ function initMobileMenu() {
     // Reset layout on window resize
     window.addEventListener('resize', () => {
         if (window.innerWidth > 768) {
-            navLinks.style.display = '';
+            navLinks.classList.remove('open');
             toggle.setAttribute('aria-expanded', 'false');
         }
     });
@@ -290,7 +247,7 @@ function initContactInteractions() {
                 navigator.clipboard.writeText(value).then(() => {
                     const originalText = method.querySelector('span').textContent;
                     method.querySelector('span').textContent = 'Copied to Clipboard!';
-                    method.style.borderColor = '#00f2fe';
+                    method.style.borderColor = '#f0914d';
                     setTimeout(() => {
                         method.querySelector('span').textContent = originalText;
                         method.style.borderColor = '';
@@ -322,7 +279,7 @@ function initContactInteractions() {
             navigator.clipboard.writeText('kashyap10115@gmail.com').then(() => {
                 const originalText = emailDirectBtn.textContent;
                 emailDirectBtn.textContent = 'Email Copied! Opening Mail...';
-                emailDirectBtn.style.boxShadow = '0 0 25px rgba(0, 242, 254, 0.6)';
+                emailDirectBtn.style.boxShadow = '0 0 0 3px rgba(240, 145, 77, 0.5)';
                 setTimeout(() => {
                     emailDirectBtn.textContent = originalText;
                     emailDirectBtn.style.boxShadow = '';
